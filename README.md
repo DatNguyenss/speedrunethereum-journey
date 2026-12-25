@@ -1,122 +1,127 @@
-# Speedrun Ethereum Journey
+# SpeedRun Ethereum Journey
 
-Repo chung cho cac challenge, moi challenge giu Yarn workspace va lockfile rieng.
+Kho mã nguồn này tập hợp sáu bài thực hành SpeedRun Ethereum từ challenge 0 đến 5.
+Mỗi bài có một Yarn workspace và tệp `yarn.lock` riêng.
 
-| Challenge | Vercel project | Root Directory |
-| --- | --- | --- |
-| Crowdfunding | sre-crowdfunding | `challenge-crowdfunding/packages/nextjs` |
-| Tokenization | sre-tokenization | `challenge-tokenization/packages/nextjs` |
-| Token Vendor | sre-token-vendor | `challenge-token-vendor/packages/nextjs` |
-| DEX (challenge 4) | sre-dex | `challenge-dex/packages/nextjs` |
-| Dice Game (challenge 3) | sre-dice-game | `challenge-dice-game/packages/nextjs` |
-| Oracles (challenge 5) | sre-oracles | `challenge-oracles/packages/nextjs` |
+| Bài | Challenge | Dự án Vercel | Thư mục gốc trên Vercel (Root Directory) |
+| --- | --- | --- | --- |
+| 0 | [Tokenization](challenge-tokenization) | sre-tokenization | `challenge-tokenization/packages/nextjs` |
+| 1 | [Crowdfunding](challenge-crowdfunding) | sre-crowdfunding | `challenge-crowdfunding/packages/nextjs` |
+| 2 | [Token Vendor](challenge-token-vendor) | sre-token-vendor | `challenge-token-vendor/packages/nextjs` |
+| 3 | [Dice Game](challenge-dice-game) | sre-dice-game | `challenge-dice-game/packages/nextjs` |
+| 4 | [Build a DEX](challenge-dex) | sre-dex | `challenge-dex/packages/nextjs` |
+| 5 | [Oracles](challenge-oracles) | sre-oracles | `challenge-oracles/packages/nextjs` |
 
-## Chay local
+## Chạy trên máy cá nhân
 
-Dung Node.js 22 (>=22.10) va Corepack. Trong thu muc challenge tuong ung:
+Dùng Node.js 22 (từ phiên bản 22.10) và Corepack. Mở terminal trong thư mục của bài muốn chạy rồi cài đặt các gói phụ thuộc.
 
 ```sh
 corepack enable
 yarn install --immutable
-yarn chain
-# Terminal khac, cung thu muc challenge:
-yarn deploy
-yarn start
 ```
 
-`NEXT_PUBLIC_TARGET_NETWORK=hardhat` trong `packages/nextjs/.env.local` de dung chain local.
-Tokenization giu mac dinh Sepolia; hai challenge con lai dung Hardhat khi development.
-Production build cua ca ba mac dinh dung Sepolia. Co the ghi de bang bien tren.
+Khi chạy ở chế độ phát triển, Tokenization mặc định dùng Sepolia, năm bài còn lại dùng Hardhat.
+Bản dựng production của cả sáu bài mặc định dùng Sepolia. Để chọn mạng Hardhat trên máy,
+thêm dòng sau vào `packages/nextjs/.env.local` của bài đang làm.
 
-## Oracles (challenge 5)
+```dotenv
+NEXT_PUBLIC_TARGET_NETWORK=hardhat
+```
 
-Da trien khai WhitelistOracle, StakingOracle va OptimisticOracle trong `challenge-oracles`.
-Bao cao: [reports/challenge5-oracles.tex](reports/challenge5-oracles.tex).
-Bo test gom 81 ca goc va 7 ca bien bo sung. Chay `yarn test` trong thu muc challenge.
+Mở ba terminal trong cùng thư mục bài tập và chạy lần lượt các lệnh sau.
 
-Chay `yarn chain`, `yarn deploy`, `yarn start` o ba terminal; truy cap
-`http://localhost:3000/whitelist`, `/staking`, `/optimistic`.
-De seed local khong phu thuoc mainnet RPC, dat `ORACLE_INITIAL_PRICE_WEI=2600000000000000000000`
-truoc khi `yarn deploy` (gia mo phong 2600, khong phai gia thi truong).
-Sau deploy co the kiem tra bytecode va lien ket bang
-`yarn workspace @se-2/hardhat node scripts/check-local-deployment.mjs`.
+| Terminal | Lệnh | Tác dụng |
+| --- | --- | --- |
+| 1 | `yarn chain` | Khởi động mạng Hardhat và giữ mạng hoạt động. |
+| 2 | `yarn deploy` | Triển khai hợp đồng sau khi mạng đã sẵn sàng. |
+| 3 | `yarn start` | Khởi động giao diện tại [localhost:3000](http://localhost:3000). |
 
-Development mac dinh Hardhat, production mac dinh Sepolia; ghi de bang `NEXT_PUBLIC_TARGET_NETWORK`.
-Da deploy 5 contracts len Sepolia va kiem tra bytecode/lien ket qua RPC.
-Frontend: https://sre-oracles-steel.vercel.app/ (trang chu va ba trang oracle tra HTTP 200).
-Chua xac nhan giao dich qua vi tren frontend cong khai hoac submit. Lenh deploy testnet can
-mat khau deployer nhap truc tiep trong terminal. Giu nguyen cac quyen mo trong SimpleOracle/Decider
-theo skeleton bai hoc; ban demo nay chua phu hop de su dung cho tai san that.
+Chạy `yarn test` trong thư mục của từng bài để kiểm thử hợp đồng.
 
-## Deploy contracts truoc khi deploy frontend
+## Triển khai hợp đồng lên Sepolia
 
-Chay thu cong trong tung thu muc challenge (cac lenh account/deploy co the hoi mat khau):
+Triển khai hợp đồng trước khi đưa giao diện lên Vercel. Chạy các lệnh trong thư mục của từng bài.
+Nếu đã có tài khoản triển khai, bỏ qua bước `yarn generate`.
 
 ```sh
 yarn generate
 yarn account
-# Nap Sepolia ETH cho deployer, roi:
+# Nạp Sepolia ETH vào tài khoản triển khai trước khi chạy hai lệnh tiếp theo.
 yarn deploy --network sepolia
 yarn verify --network sepolia
 ```
 
-Neu da co deployer, dung account hien co thay vi tao lai.
-Deploy tu dong cap nhat `packages/nextjs/contracts/deployedContracts.ts`; commit file nay cung source.
-Khong sua ABI/address thu cong. Crowdfunding va Token Vendor hien chua co deployment Sepolia
-trong file nay; frontend can deployment do de tuong tac duoc voi contracts.
+Nhập mật khẩu tài khoản triển khai trực tiếp trong terminal khi được yêu cầu.
+Lệnh triển khai tự động cập nhật địa chỉ hợp đồng và ABI trong
+`packages/nextjs/contracts/deployedContracts.ts`. Hãy đưa tệp này vào cùng commit với mã nguồn
+và tránh chỉnh sửa thủ công. Cả sáu bài đều đã có mục cấu hình Sepolia (chain ID `11155111`) trong tệp này.
 
-## Ket noi Vercel
+## Kết nối với Vercel
 
-1. Push source len `https://github.com/DatNguyenss/speedrunethereum-journey`.
-2. Import cung repo thanh ba Vercel projects, dat Root Directory theo bang tren.
-3. Chon framework Next.js, Node.js 22.x, bat **Include source files outside of the Root Directory in the Build Step**.
-4. Giu Install Command va Build Command theo `vercel.json` cua tung frontend; output la `.next`.
-5. Them environment variables cho ca Production va Preview:
-   - `NEXT_PUBLIC_TARGET_NETWORK=sepolia`
-   - `NEXT_PUBLIC_ALCHEMY_API_KEY`: API key cua ban.
-   - `NEXT_PUBLIC_WALLET_CONNECT_PROJECT_ID`: project ID cua ban.
-6. Deploy; cac lan push tiep theo se duoc Vercel Git integration deploy tu dong.
+1. Đẩy mã nguồn lên [GitHub](https://github.com/DatNguyenss/speedrunethereum-journey).
+2. Trên Vercel, nhập cùng kho mã nguồn vào sáu dự án riêng. Đặt **Root Directory** cho từng dự án theo bảng đầu trang.
+3. Chọn Next.js và Node.js 22.x. Bật **Include source files outside of the Root Directory in the Build Step**.
+4. Giữ **Install Command** và **Build Command** theo `vercel.json` của từng bài. Thư mục đầu ra là `.next`.
+5. Cấu hình các biến môi trường dưới đây cho cả **Production** và **Preview**.
+6. Chọn **Deploy**. Sau đó, Vercel tự động triển khai mỗi khi bạn đẩy thay đổi lên GitHub.
 
-Root Directory la setting tren Vercel, khong phai truong trong `vercel.json`.
-Khong dua private key, mnemonic, deployer password hay Hardhat `.env` len Vercel.
-Khong can GitHub Actions hay Vercel token cho cach ket noi Git nay.
+| Biến môi trường | Giá trị |
+| --- | --- |
+| `NEXT_PUBLIC_TARGET_NETWORK` | `sepolia` |
+| `NEXT_PUBLIC_ALCHEMY_API_KEY` | Khóa API Alchemy của bạn |
+| `NEXT_PUBLIC_WALLET_CONNECT_PROJECT_ID` | Mã dự án WalletConnect của bạn |
 
-Tai lieu: https://vercel.com/docs/monorepos va https://vercel.com/docs/monorepos/monorepo-faq
+Đặt **Root Directory** trong phần cài đặt dự án trên Vercel. Tùy chọn này không thuộc `vercel.json`.
+Khi kết nối trực tiếp qua Git, bạn không cần GitHub Actions hay mã truy cập Vercel.
 
-## Crowdfunding (challenge 1)
+**Bảo mật** — Không đưa khóa riêng, cụm từ khôi phục ví, mật khẩu tài khoản triển khai hoặc tệp `.env` của Hardhat lên Vercel.
 
-Contract da hoan thien contribute/receive, deadline, execute va refund, kem bao ve sau khi hoan tat.
-Deadline: 30 giay tren local chain 31337, 24 gio tren testnet. Threshold: 1 ETH.
-Frontend cho phep nhap so ETH, mac dinh 0.01 ETH; khoa cac nut theo trang thai campaign.
+Xem thêm [hướng dẫn dùng monorepo trên Vercel](https://vercel.com/docs/monorepos) và
+[các câu hỏi thường gặp](https://vercel.com/docs/monorepos/monorepo-faq).
 
-De dua challenge 1 len Sepolia, mo terminal trong `challenge-crowdfunding`:
+## Bài 1 — Crowdfunding
 
-```sh
-yarn generate
-# Tu dat mat khau trong terminal, luu lai dia chi deployer va nap Sepolia ETH cho dia chi do.
-yarn deploy --network sepolia
-yarn verify --network sepolia
-```
+Hợp đồng `CrowdFund` cho phép đóng góp qua `contribute` hoặc `receive`, xử lý kết quả qua `execute`
+và hoàn tiền qua `refund`. Hợp đồng kiểm tra thời hạn và ngăn các thao tác không hợp lệ sau khi chiến dịch kết thúc.
 
-Khong can tao lai deployer neu da co. Sau khi deploy, commit va push file ABI duoc tao tu dong.
-Tao project Vercel rieng voi Root Directory `challenge-crowdfunding/packages/nextjs` va
-`NEXT_PUBLIC_TARGET_NETWORK=sepolia`; khong doi Root Directory cua project Tokenization.
-De submit challenge 1, dung URL Vercel moi va URL Etherscan cua **CrowdFund** tren Sepolia.
-Dia chi 31337 trong ABI chi danh cho local, khong dung de submit.
+- Mục tiêu gây quỹ là 1 ETH.
+- Thời hạn là 30 giây trên mạng cục bộ (chain ID `31337`) và 24 giờ trên mạng thử nghiệm.
+- Giao diện mặc định điền `0.01 ETH`. Người dùng có thể thay đổi số tiền. Các nút thao tác được bật hoặc tắt theo trạng thái chiến dịch.
 
-## DEX (challenge 4)
+Để triển khai từ thư mục `challenge-crowdfunding`, làm theo [hướng dẫn triển khai lên Sepolia](#triển-khai-hợp-đồng-lên-sepolia).
+Sau đó, đẩy tệp ABI đã cập nhật lên GitHub. Tạo dự án Vercel riêng với **Root Directory**
+là `challenge-crowdfunding/packages/nextjs` và đặt `NEXT_PUBLIC_TARGET_NETWORK=sepolia`.
+Giữ nguyên cấu hình của dự án Tokenization.
 
-Hoan thien swap ETH/BAL voi phi 0.3%, approve, them/rut thanh khoan va getLiquidity.
-Contract co bao ve reentrancy, kiem tra pool, so du, allowance va LP shares.
-Balloons.sol duoc giu nguyen theo de bai.
+Khi nộp bài, dùng liên kết Vercel của Crowdfunding và liên kết Etherscan của hợp đồng **CrowdFund** trên Sepolia.
+Địa chỉ trên mạng `31337` chỉ dùng để chạy thử trên máy.
 
-Chay local trong `challenge-dex`: `yarn chain`, `yarn deploy`, `yarn start` (cac terminal rieng).
-Deploy script khoi tao pool 5 ETH + 5 BAL tren local; tren Sepolia chi dung 0.005 ETH test + 5 BAL.
-Co the doi `DEX_INITIAL_ETH` va `DEX_INITIAL_TOKENS` trong `packages/hardhat/.env`.
-Gui them ETH Sepolia cho deployer de du ca thanh khoan ban dau va gas; khong can mua ETH mainnet.
-Neu approve/init bi gian doan, chay lai deploy khong kem `--reset` de tiep tuc.
+## Bài 4 — Build a DEX
 
-Dung lai vi deployer hien co, chay tu thu muc goc repo:
+DEX hỗ trợ hoán đổi ETH và BAL với phí 0,3%, cấp quyền sử dụng token, thêm hoặc rút thanh khoản
+và tra cứu thanh khoản qua `getLiquidity`. Hợp đồng có cơ chế chống gọi lại (reentrancy),
+kiểm tra trạng thái quỹ thanh khoản, số dư, hạn mức chi tiêu và phần sở hữu của nhà cung cấp thanh khoản (LP).
+Tệp `Balloons.sol` được giữ nguyên theo đề bài.
+
+### Khởi tạo thanh khoản
+
+Chạy các lệnh trong phần [Chạy trên máy cá nhân](#chạy-trên-máy-cá-nhân) từ thư mục `challenge-dex`.
+Khi triển khai, chương trình tự động khởi tạo quỹ thanh khoản theo mạng đã chọn.
+
+| Mạng | ETH ban đầu | BAL ban đầu |
+| --- | --- | --- |
+| Hardhat | 5 ETH | 5 BAL |
+| Sepolia | 0,005 Sepolia ETH | 5 BAL |
+
+Có thể thay đổi hai giá trị này qua `DEX_INITIAL_ETH` và `DEX_INITIAL_TOKENS` trong `packages/hardhat/.env`.
+Trên Sepolia, hãy nạp đủ Sepolia ETH cho cả thanh khoản ban đầu và phí gas. Bạn không cần mua ETH trên mạng chính.
+Nếu bước cấp quyền hoặc khởi tạo bị gián đoạn, chạy lại lệnh triển khai mà không thêm `--reset`.
+
+### Dùng lại tài khoản triển khai của Crowdfunding
+
+Chạy các lệnh PowerShell sau từ thư mục gốc của kho mã nguồn.
+Lệnh `Copy-Item` sao chép toàn bộ cấu hình Hardhat của Crowdfunding. Nếu DEX đã có tệp `.env` riêng, hãy kiểm tra nội dung trước khi ghi đè.
 
 ```powershell
 cd challenge-dex
@@ -125,20 +130,52 @@ yarn deploy --network sepolia
 yarn verify --network sepolia
 ```
 
-Nhap mat khau deployer trong terminal. Tuy chon dat `FRONTEND_ADDRESS` la dia chi MetaMask
-de nhan 10 BAL khi deploy moi; neu de trong, nguoi dung van co the mua BAL bang ETH test.
-LP shares cua thanh khoan khoi tao thuoc deployer; vi MetaMask khac co the deposit de co LP shares rieng.
+Nhập mật khẩu tài khoản triển khai trong terminal. Để nhận 10 BAL khi triển khai mới, đặt
+`FRONTEND_ADDRESS` thành địa chỉ ví MetaMask trước khi chạy `yarn deploy`.
+Nếu để trống, bạn vẫn có thể mua BAL bằng Sepolia ETH.
 
-Vercel: tao project rieng, Root Directory `challenge-dex/packages/nextjs`, Next.js, Node 22.x,
-bat include source files outside Root Directory, bien `NEXT_PUBLIC_TARGET_NETWORK=sepolia`.
-Commit file `deployedContracts.ts` va deployment Sepolia duoc sinh ra sau deploy truoc khi deploy frontend.
-Frontend production mac dinh Sepolia; local mac dinh Hardhat, co the ghi de bang bien mang tren.
-Trong trang DEX: mua BAL, approve DEX, swap BAL ra ETH, deposit ETH/BAL va withdraw LP shares.
-Khi submit, dung URL Vercel rieng va Etherscan URL cua **DEX**, khong phai Balloons.
+Tài khoản triển khai sở hữu phần thanh khoản ban đầu. Ví MetaMask khác có thể gửi thêm ETH và BAL để nhận phần sở hữu riêng.
 
-## Git migration backup
+### Giao diện và cách nộp bài
 
-Source cua cac challenge duoc quan ly truc tiep boi repo nay, khong con gitlink/submodule.
-Lich su Git rieng truoc khi chuyen duoc giu local tai `.git/challenge-repositories-backup/`.
-Ban sao index repo cha la `parent-index.before-migration` trong thu muc do.
-No khong duoc push len GitHub. Cac thay doi source chua commit truoc migration van duoc giu nguyen.
+Đưa tệp `deployedContracts.ts` và dữ liệu triển khai trên Sepolia vào commit trước khi triển khai giao diện.
+Tạo dự án Vercel riêng theo [hướng dẫn kết nối với Vercel](#kết-nối-với-vercel), đặt **Root Directory**
+là `challenge-dex/packages/nextjs` và chọn `NEXT_PUBLIC_TARGET_NETWORK=sepolia`.
+
+Trên trang DEX, bạn có thể mua BAL, cấp quyền cho DEX sử dụng BAL, đổi BAL lấy ETH, thêm thanh khoản bằng ETH và BAL hoặc rút phần thanh khoản của mình.
+Khi nộp bài, dùng liên kết Vercel của dự án và liên kết Etherscan của hợp đồng **DEX**. Tránh nhầm với địa chỉ hợp đồng Balloons.
+
+## Bài 5 — Oracles
+
+Thư mục `challenge-oracles` chứa ba hợp đồng chính là `WhitelistOracle`, `StakingOracle` và `OptimisticOracle`.
+Bộ kiểm thử gồm 81 trường hợp gốc và 7 trường hợp biên bổ sung. Chạy `yarn test` trong thư mục này để kiểm tra.
+
+- [Báo cáo Oracles](reports/challenge5-oracles.tex)
+- [Bản chạy thử trên Vercel](https://sre-oracles-steel.vercel.app/)
+
+Để khởi tạo dữ liệu trên máy mà không cần kết nối RPC đến mạng chính, đặt
+`ORACLE_INITIAL_PRICE_WEI=2600000000000000000000` trước khi chạy `yarn deploy`.
+Giá trị này tương ứng với mức giá mô phỏng 2.600 và không phản ánh giá thị trường.
+
+Sau khi triển khai, chạy lệnh sau để kiểm tra mã bytecode và liên kết giữa các hợp đồng.
+
+```sh
+yarn workspace @se-2/hardhat node scripts/check-local-deployment.mjs
+```
+
+Sau khi chạy `yarn start`, mở các trang [Whitelist](http://localhost:3000/whitelist),
+[Staking](http://localhost:3000/staking) và [Optimistic](http://localhost:3000/optimistic).
+
+Năm hợp đồng đã được triển khai lên Sepolia và kiểm tra bytecode cùng các liên kết qua RPC.
+Trang chủ và ba trang oracle trên Vercel đã trả về mã HTTP 200. Giao dịch qua ví trên giao diện công khai chưa được xác nhận.
+
+**Lưu ý** — `SimpleOracle` và `Decider` vẫn giữ các quyền truy cập mở theo mã mẫu của bài học.
+Chỉ dùng bản thử nghiệm này với tài sản trên mạng thử nghiệm.
+
+## Bản sao lưu khi chuyển kho Git
+
+Kho mã nguồn này quản lý trực tiếp các tệp của từng bài và không còn dùng gitlink hay submodule.
+Lịch sử Git riêng của từng bài trước khi chuyển được lưu trên máy trong `.git/challenge-repositories-backup/`.
+Tệp `parent-index.before-migration` trong cùng thư mục là bản sao chỉ mục Git của kho cha.
+
+Các bản sao lưu này không được đẩy lên GitHub. Những thay đổi chưa commit trước khi chuyển kho vẫn được giữ nguyên.
