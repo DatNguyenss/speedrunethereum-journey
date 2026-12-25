@@ -1,0 +1,75 @@
+\section{Challenge 1: Crowdfunding -- Gây quỹ phi tập trung}
+\label{sec:challenge1-crowdfunding}
+% Ghép bằng \input{content/challenge1-crowdfunding}.
+% Tài liệu chính cần hỗ trợ tiếng Việt và có \usepackage{url}.
+
+\subsection{Mục tiêu và mô hình hoạt động}
+
+Challenge 1 xây dựng chiến dịch góp ETH có thời hạn: đạt ngưỡng thì chuyển tiền tài trợ, không đạt thì từng người được hoàn lại khoản đã góp. Dự án có hai hợp đồng: CrowdFund giữ và xử lý tiền; FundingRecipient nhận tài trợ và lưu cờ completed. Frontend Next.js cung cấp thao tác contribute, execute, withdraw và lịch sử đóng góp.
+
+Số dư ETH thực tế của CrowdFund khác mapping balances ghi nhận tiền từng người. Mapping giúp xác định khoản hoàn lại; số dư contract dùng để kiểm tra ngưỡng và chuyển tài trợ. Hoàn tiền không bao gồm gas người dùng đã trả.
+
+Máy trạng thái bình thường gồm: đang nhận đóng góp; đã hết hạn nhưng chưa chốt; thành công; hoặc thất bại và mở rút. Hết thời gian không tự tạo giao dịch. Cần một tài khoản gọi execute để chuyển sang nhánh tài trợ hoặc hoàn tiền.
+
+\subsection{Triển khai hợp đồng}
+
+CrowdFund có threshold bằng 1 ETH, mapping balances, cờ openToWithdraw mặc định false và deadline. Constructor chọn thời lượng 30 giây trên chain 31337, một ngày trên các mạng khác. Deadline chỉ được tính khi tạo contract, không đặt lại khi mở frontend.
+
+\textbf{Đóng góp.} Contribute là payable, cộng msg.value vào số dư người gọi và phát Contribution. Hàm từ chối khi timestamp đạt deadline hoặc đã mở rút. Receive gọi contribute nội bộ nên gửi ETH trực tiếp không có calldata vẫn giữ đúng người gửi, số tiền và các điều kiện nhận tiền. Code không từ chối khoản góp bằng 0, dù UI chỉ cho số tiền dương.
+
+\textbf{Chốt chiến dịch.} Execute cho phép bất kỳ ai gọi từ đúng deadline trở đi. Nếu số dư ít nhất 1 ETH, nó chuyển toàn bộ tiền qua FundingRecipient.complete; nếu thấp hơn thì đặt openToWithdraw thành true. Khi đã mở rút, execute lặp chỉ return. Sau tài trợ thành công, mapping không bị xóa, nên khoản You Contributed còn hiển thị không có nghĩa vẫn được rút.
+
+\textbf{Hoàn tiền.} Withdraw chỉ hoạt động khi đã mở rút. Phần xử lý tuân theo Checks--Effects--Interactions:
+\begin{verbatim}
+uint256 amount = balances[msg.sender];
+balances[msg.sender] = 0;
+(bool success, ) = payable(msg.sender).call{ value: amount }("");
+if (!success) revert WithdrawTransferFailed(msg.sender, amount);
+\end{verbatim}
+
+Xóa số dư trước khi gọi ra ngoài ngăn cùng khoản góp bị rút lại qua callback. Nếu chuyển thất bại, revert khôi phục cả mapping. Rút lần hai không bắt buộc revert: với số dư 0 và người nhận chấp nhận lời gọi, nó có thể thành công nhưng không trả thêm tiền và vẫn tốn gas.
+
+Cả contribute, execute và withdraw dùng modifier notCompleted, đọc completed từ recipient rồi từ chối nếu cờ đã true. Cơ chế này ngăn gửi tiền thêm sau tài trợ thông thường, nhưng cũng tạo một phụ thuộc bảo mật quan trọng giữa hai contract.
+
+\subsection{Frontend và triển khai}
+
+Trang Crowdfund đọc thời gian, ngưỡng, số dư contract, khoản góp của ví, completed và openToWithdraw. Ô đóng góp mặc định 0,01 ETH, khác mô tả nút 0,5 ETH cố định trong template. Các nút được khóa theo ví, thời gian, trạng thái và giao dịch đang xử lý; kiểm tra cuối cùng vẫn nằm trong contract.
+
+Nhãn Total Contributed dùng số dư hiện tại, không phải tổng lịch sử. Nó giảm sau tài trợ hoặc hoàn tiền. Trang Contributions đọc hai đối số sự kiện theo chỉ số, khớp khai báo không đặt tên trong source; trang không bật watch liên tục cho lịch sử. Giá USD chỉ phục vụ trình bày, không làm threshold đổi khỏi 1 ETH.
+
+Script triển khai FundingRecipient trước rồi truyền địa chỉ vào CrowdFund. Tác vụ deploy sinh ABI và địa chỉ cho frontend theo chain ID. Local dùng Hardhat; production mặc định Sepolia trừ khi biến chọn mạng ưu tiên Hardhat. Ba lệnh môi trường là \texttt{yarn chain}, \texttt{yarn deploy}, \texttt{yarn start}.
+
+Workspace có artifact Sepolia khớp ABI frontend:
+\begin{itemize}
+    \item CrowdFund: \path{0xc7cdc469655b2298f3de1b9e8950a210297855f8}.
+    \item FundingRecipient: \path{0xf5d1368596615d44d4a2ebc26d0ed58b986087d0}.
+\end{itemize}
+Các file chứng minh dữ liệu deployment đã được lưu, chưa xác nhận bytecode, số dư, deadline hoặc trạng thái hiện tại trên mạng.
+
+\subsection{Đối chiếu các Checkpoint}
+
+\begin{itemize}
+    \item \textbf{Checkpoint 0 -- Môi trường:} có cấu hình, script và artifact local; chưa xác nhận tiến trình hoặc giao diện đang chạy.
+    \item \textbf{Checkpoint 1 -- Đóng góp:} có mapping, cộng dồn, sự kiện và nhận ETH; đáp ứng về triển khai.
+    \item \textbf{Checkpoint 2 -- Rút tiền:} có kiểm tra mở rút, xóa số dư trước chuyển và lỗi khi chuyển thất bại; quyền rút còn phụ thuộc completed.
+    \item \textbf{Checkpoint 3 -- Thời gian:} có deadline, threshold, timeLeft và hai nhánh execute. Tại đúng deadline, góp bị chặn nhưng execute được phép.
+    \item \textbf{Checkpoint 4 -- Receive:} gửi ETH trực tiếp đi qua cùng contribute, không bỏ qua kiểm tra thời gian/trạng thái.
+    \item \textbf{Side Quests:} đã chặn góp sau hạn và sau hoàn tất; execute lặp khi thất bại không đóng quyền hoàn tiền. Tuy nhiên chưa giải quyết triệt để khả năng tiền bị kẹt.
+    \item \textbf{Checkpoint 5 -- Testnet:} có artifact của hai contract, chưa kiểm tra trực tiếp Sepolia.
+    \item \textbf{Checkpoint 6 -- Frontend:} có cấu hình Vercel, chưa xác nhận URL công khai hoặc build.
+    \item \textbf{Checkpoint 7 -- Verify:} có công cụ verify, chưa xác nhận kết quả verify hay submit.
+\end{itemize}
+
+\subsection{Kiểm thử và nhận xét bảo mật}
+
+Bộ CrowdFund.ts định nghĩa \textbf{16 ca}: 5 về đóng góp, 3 về rút, 4 về thời gian/chốt chiến dịch, 3 bảo vệ vòng đời và 1 về receive. Các ca bao gồm cộng nhiều lần, tách số dư giữa ví, hoàn tiền có tính gas, hai nhánh execute và chặn hành động sau thành công.
+
+Nhóm rút dùng hardhat\_setStorageAt để bật cờ hoàn tiền trong EVM thử nghiệm; đó không phải setter public trên Sepolia. Nhóm thời gian điều khiển đồng hồ EVM, không chờ thời gian thực. Chạy đầy đủ bằng \texttt{yarn test}; lọc Checkpoint không tự bao gồm ba ca bảo vệ vòng đời.
+
+\textbf{Phát hiện quan trọng:} FundingRecipient có hàm complete public payable chỉ đặt completed=true, không hạn chế caller hoặc yêu cầu tiền tối thiểu. Một tài khoản ngoài có thể gọi hàm này với 0 ETH trước khi CrowdFund tài trợ. Khi đó notCompleted chặn cả execute lẫn withdraw, dù ETH vẫn nằm trong CrowdFund.
+
+Nếu sự việc xảy ra sau khi mở hoàn tiền nhưng còn người chưa rút, các khoản còn lại cũng bị chặn. Source không có đường đặt cờ về false hoặc hoàn tiền thay thế. Đây là rủi ro khóa tiền/từ chối dịch vụ suy ra từ code, không phải đường lấy tiền về cho người gọi và chưa được tái hiện trong lần rà soát. Bộ test hiện chưa kiểm tra recipient bị đánh dấu completed từ bên ngoài.
+
+Hướng khắc phục khi phát triển sản phẩm là hạn chế quyền gọi complete hoặc quản lý trạng thái chiến dịch nội bộ với điều kiện cập nhật phù hợp. CEI trong withdraw không tự giải quyết phụ thuộc này. FundingRecipient cũng chỉ là nơi giữ tiền mẫu, chưa có logic chi tiêu tiếp theo.
+
+\textbf{Kết quả:} các luồng chính đã triển khai nhưng còn vấn đề bảo mật ở ranh giới hai contract. Trong lần lập báo cáo chưa chạy test/build, thao tác UI, gửi giao dịch hoặc xác nhận verify/submit; 16 ca được định nghĩa không đồng nghĩa 16 ca đã pass.

@@ -1,0 +1,100 @@
+\section{Challenge 4: DEX -- Sàn giao dịch ETH/BAL theo mô hình AMM}
+\label{sec:challenge4-dex}
+% Ghép bằng \input{content/challenge4-dex}.
+% Tài liệu chính cần hỗ trợ tiếng Việt và có \usepackage{url}.
+
+\subsection{Mục tiêu và cơ chế định giá}
+
+Challenge 4 xây dựng DEX hoán đổi ETH với token Balloons (BAL), đồng thời cho phép thêm/rút thanh khoản. Pool giữ cả hai tài sản và tính giá từ dự trữ, khác tỷ giá cố định của Token Vendor. Người cung cấp vốn nhận LP shares để xác định phần sở hữu dự trữ và phí giao dịch.
+
+Với dự trữ đầu vào $x$, đầu ra $y$, mô hình không phí dùng $xy=k$. DEX hiện áp dụng phí 0,3\%, nên lượng đầu ra theo đơn vị nguyên là:
+\[
+    \Delta y=\left\lfloor
+    \frac{997\Delta x\,y}{1000x+997\Delta x}
+    \right\rfloor.
+\]
+Toàn bộ input đi vào pool, nhưng chỉ 99,7\% được dùng tính output. Phí ở lại dự trữ, không tách sang ví riêng. Vì vậy tích dự trữ thực tế tăng qua swap thông thường; không thể nói $k$ luôn giữ nguyên khi có phí.
+
+Ví dụ pool 5 ETH/5 BAL, input 1 ETH cho output tính toán 0,831248957812239453 BAL. Kết quả thấp hơn 1 BAL do cả phí và tác động giá của input bằng 20\% dự trữ ETH. Đây là phép tính theo công thức, không phải giao dịch được thực hiện khi viết báo cáo.
+
+Cần phân biệt price impact do chính lượng giao dịch với slippage do trạng thái đổi giữa lúc xem quote và thực thi. Quote trên UI không tự ràng buộc contract phải trả đúng lượng đó.
+
+\subsection{Triển khai hợp đồng}
+
+Balloons kế thừa ERC20, có 18 decimals và mint 1.000 BAL cho deployer trong constructor; source không có hàm mint công khai sau đó. DEX giữ tham chiếu token immutable, tổng totalLiquidity và mapping liquidity. Nó không có Ownable: quyền rút dựa trên shares, không dựa vào deployer.
+
+LP shares chỉ là số ghi trong mapping, không phải ERC-20 chuyển nhượng được. Nếu ví có $l$ trong tổng $L$ shares, phần sở hữu là $l/L$. TotalLiquidity không phải $k$: shares đo quyền sở hữu, còn $k$ là tích dự trữ. Swap thay đổi dự trữ mà không đổi shares.
+
+\textbf{Khởi tạo.} Init yêu cầu tổng shares bằng 0, ETH/token input dương, cấp shares bằng số dư ETH lúc đó rồi kéo BAL bằng transferFrom. Pool mới thông thường có initialLiquidity bằng msg.value. Nếu chuyển token thất bại thì revert cả cập nhật shares. Init không phát LiquidityProvided.
+
+Điều kiện tổng bằng 0 ngăn init chồng lên pool đang hoạt động, nhưng sau khi tất cả LP rút hết, init có thể được gọi lại. Source không khóa shares tối thiểu hoặc giữ cờ ``đã từng init'' vĩnh viễn.
+
+\textbf{Swap.} EthToToken tính giá từ dự trữ ETH trước input:
+\begin{verbatim}
+price(msg.value, address(this).balance - msg.value,
+      token.balanceOf(address(this)))
+\end{verbatim}
+Msg.value đã tới contract trước khi thân hàm chạy, nên phải trừ nó ra để không tính hai lần. Hàm chặn input/output bằng 0, chuyển BAL và phát EthToTokenSwap.
+
+TokenToEth kiểm tra pool, lượng input, số dư và allowance; tính output từ dự trữ trước khi kéo BAL; sau đó transferFrom, gửi ETH bằng call và phát TokenToEthSwap. Nếu trả ETH thất bại, giao dịch hoàn tác cả bước chuyển BAL. Approve là giao dịch riêng nên quyền đã cấp trước đó vẫn còn nếu swap thất bại.
+
+\textbf{Thêm thanh khoản.} Với dự trữ trước giao dịch là $X$ ETH, $Y$ BAL, ETH nạp $E$ và tổng shares $L$:
+\[
+    T=\left\lfloor\frac{EY}{X}\right\rfloor+1,
+    \qquad M=\left\lfloor\frac{EL}{X}\right\rfloor.
+\]
+Deposit kéo $T$ đơn vị BAL và cấp $M$ shares, từ chối nếu $M=0$. Phần cộng 1 là một đơn vị token nhỏ nhất ($10^{-18}$ BAL), không phải 1 BAL. Nó vẫn cộng thêm khi phép chia đã nguyên, nên không hoàn toàn trùng ceiling. Giá trị trả về của hàm là tokensDeposited, không phải shares được cấp.
+
+\textbf{Rút thanh khoản.} Withdraw chặn lượng 0 hoặc vượt shares của ví. Với $a$ shares rút từ tổng $L$, lượng trả là:
+\[
+    E_{\mathrm{out}}=\left\lfloor\frac{aX}{L}\right\rfloor,
+    \qquad T_{\mathrm{out}}=\left\lfloor\frac{aY}{L}\right\rfloor.
+\]
+Contract giảm shares trước, chuyển BAL rồi ETH và phát LiquidityRemoved. Nếu một lần chuyển thất bại, toàn bộ giao dịch revert. Người rút nhận tỷ lệ tài sản hiện tại, không cam kết đúng hai lượng từng nạp vào. Một LP duy nhất rút toàn bộ sẽ đưa dự trữ và tổng shares về 0 trong luồng bình thường.
+
+Init, hai swap, deposit và withdraw đều có nonReentrant. Transfer/transferFrom kiểm tra bool và call ETH kiểm tra thành công; getter getLiquidity trả trực tiếp shares của địa chỉ.
+
+\subsection{Deployment và frontend}
+
+Script tạo Balloons trước, truyền địa chỉ vào DEX, approve rồi init nếu totalLiquidity bằng 0. Seed mặc định local là 5 ETH/5 BAL, còn mạng khác gồm Sepolia là 0,005 ETH/5 BAL. Tỷ lệ đầu tương ứng 1 và 1.000 BAL/ETH, nên không dùng ví dụ local để suy ra giá testnet. Hai lượng có thể được cấu hình qua DEX\_INITIAL\_ETH và DEX\_INITIAL\_TOKENS.
+
+Chạy lại không tự seed thêm khi pool còn shares. FRONTEND_ADDRESS chỉ được tặng 10 BAL khi hợp lệ, khác deployer, số dư bằng 0 và token vừa được tạo mới; không mặc nhiên gửi lại mỗi lần chạy. Shares init thuộc deployer, không tự thuộc ví frontend được tặng BAL. Ví đó phải deposit trước khi có quyền rút riêng.
+
+Trang DEX đã có swap, approve, tra balanceOf, deposit/withdraw và biểu đồ. Amount giao dịch dùng bigint theo hệ số $10^{18}$; UI khóa nút theo ví, pool, số dư, allowance và shares. Ô withdraw nhập lượng shares, không phải lượng ETH muốn nhận. Frontend production mặc định Sepolia nếu không ưu tiên ghi đè sang Hardhat.
+
+Curve vẽ đường $xy=k$ bằng canvas; nhãn output có hệ số 0,997 và làm tròn bốn chữ số. Mũi tên vẫn lấy điểm trên đường $k$ cũ với toàn bộ input nên là minh họa giản lược, không mô tả chính xác dự trữ sau phí. Trang Events có bốn bảng swap/liquidity nhưng không bật watch=true; init cũng không xuất hiện như một LiquidityProvided.
+
+Artifact Sepolia khớp ABI frontend:
+\begin{itemize}
+    \item Balloons: \path{0xafdc576e88fd0875048761f813df612f06e886f3}.
+    \item DEX: \path{0xe0b648bc20f7ed9bd1409a23bbaf22220384cc47}.
+\end{itemize}
+Đây là dữ liệu lưu trong workspace, chưa xác nhận init, dự trữ, shares, bytecode hoặc verify trên mạng hiện tại.
+
+\subsection{Đối chiếu Checkpoint 0--9}
+
+\begin{itemize}
+    \item \textbf{Checkpoint 0--1 -- Môi trường/cấu trúc:} có hai contract, script, UI và Debug Contracts; chưa xác nhận ứng dụng đang chạy.
+    \item \textbf{Checkpoint 2 -- Reserves:} có init, mapping/tổng shares, transferFrom và getLiquidity; đáp ứng về triển khai.
+    \item \textbf{Checkpoint 3 -- Price:} có công thức phí 997/1000 và biểu đồ; đã đối chiếu công thức, chưa chạy test.
+    \item \textbf{Checkpoint 4 -- Swap:} có hai chiều, kiểm tra số dư/allowance, dự trữ trước input và sự kiện.
+    \item \textbf{Checkpoint 5 -- Liquidity:} có cấp/rút shares tỷ lệ, token deposit cộng một đơn vị và chặn thao tác không hợp lệ.
+    \item \textbf{Checkpoint 6 -- Testnet:} có artifact hai contract; chưa xác nhận hoạt động on-chain.
+    \item \textbf{Checkpoint 7 -- Frontend công khai:} có cấu hình Vercel, chưa xác nhận URL hoặc build.
+    \item \textbf{Checkpoint 8 -- Verify:} có công cụ verify, chưa xác nhận kết quả/submit. README còn nhắc YourToken/Vendor, nhưng contract nghiệp vụ của bài này là DEX, token là Balloons.
+    \item \textbf{Checkpoint 9 -- Giới hạn:} đã phân tích slippage/MEV; chưa thêm bảo vệ output hoặc nghiên cứu các thiết kế DEX mới ngoài workspace.
+\end{itemize}
+
+\subsection{Kiểm thử và đánh giá bảo mật}
+
+DEX.ts định nghĩa \textbf{17 ca}: 3 init/getLiquidity, 1 price với hai bộ số, 4 swap, 5 ca biên và 4 liquidity. Các ca biên kiểm tra pool chưa init, thiếu số dư/allowance, tích dự trữ tăng qua swap có phí, deposit cộng một đơn vị và rút hết không để lại tài sản hoặc rút lặp được.
+
+Một số assertion dùng anyValue, đặc biệt ETH output ở chiều bán; vì vậy chưa xác nhận đầy đủ số tiền người dùng thực nhận sau gas. Chưa có test receiver độc hại, token trả false, rollback khi nhận ETH lỗi, init lại sau rút hết, script chạy lặp hoặc UI end-to-end. Chạy \texttt{yarn test} để bao gồm cả nhóm Pool edge cases; chỉ lọc Checkpoint sẽ bỏ nhóm này.
+
+\textbf{Giới hạn quan trọng:} swap chưa có amountOutMin/deadline; deposit/withdraw cũng chưa có giới hạn lượng tài sản hoặc shares theo ý người dùng. Dự trữ đổi trước execution có thể khiến output bất lợi mà giao dịch vẫn hợp lệ. Một sandwich có thể dùng giao dịch trước/sau nạn nhân để dịch chuyển giá; báo cáo chưa mô phỏng cuộc tấn công. NonReentrant không ngăn thứ tự các giao dịch độc lập.
+
+DEX đọc dự trữ từ số dư trực tiếp. Gửi BAL thẳng vào pool tăng dự trữ nhưng không cấp shares, không tương đương deposit. Contract không có receive để nhận ETH chuyển thông thường. Init công khai và các bước tạo/approve/init không nguyên tử, nên không thể mặc định chỉ script mới có thể khởi tạo pool.
+
+Không có owner rút tiền tùy ý như Vendor, nhưng LP vẫn có thể rút phần sở hữu, làm pool giảm độ sâu. Phí giữ lại không tự bảo đảm lợi nhuận LP khi tỷ lệ tài sản thay đổi. Biểu đồ và số dư làm tròn chỉ hỗ trợ trình bày, không thay receipt để chứng minh kết quả.
+
+\textbf{Kết quả:} đã có nghiệp vụ AMM và các kiểm tra chính. Trong lần lập báo cáo chưa chạy test/build, thao tác UI, gửi giao dịch hoặc xác nhận trạng thái mạng, verify và submit; 17 ca được định nghĩa chưa phải 17 ca pass. Mô hình giúp hiểu định giá và quyền LP, nhưng còn thiếu giới hạn thực thi để dùng như một sàn sản phẩm hoàn chỉnh.

@@ -1,0 +1,88 @@
+\section{Challenge 3: Dice Game -- Khai thác kết quả có thể dự đoán}
+\label{sec:challenge3-dice-game}
+% Ghép bằng \input{content/challenge3-dice-game}.
+% Tài liệu chính cần hỗ trợ tiếng Việt và có \usepackage{url}.
+
+\subsection{Mục tiêu và nguyên lý}
+
+Challenge 3 nghiên cứu tính ngẫu nhiên yếu trong DiceGame và xây dựng RiggedRoll để chỉ chơi khi biết kết quả thắng. Không sửa trò chơi được cung cấp; hợp đồng tấn công tính lại cùng phép băm trong giao dịch rồi quyết định có gửi phí chơi hay không.
+
+Blockchain thực thi xác định: cùng trạng thái và đầu vào phải tạo cùng kết quả. Hàm băm không tạo bí mật nếu toàn bộ đầu vào đều đọc được. Tấn công trong bài không đảo ngược keccak256, mà chỉ tính lại phép băm với đúng dữ liệu.
+
+DiceGame lấy kết quả từ 0 tới 15, thắng khi thuộc 0--5. Nếu coi đầu ra phân bố đều và không chọn lọc lượt, tỷ lệ thắng lý thuyết là $6/16=37{,}5\%$. RiggedRoll loại bỏ nhánh thua trước khi gọi trò chơi; điều này không có nghĩa mọi lần thử đều miễn gas hoặc mọi lượt thắng đều có lãi.
+
+\subsection{Triển khai hai hợp đồng}
+
+\textbf{DiceGame.} Mỗi lượt cần tối thiểu 0,002 ETH, không phải bắt buộc đúng tuyệt đối; gửi nhiều hơn vẫn được code chấp nhận. Công thức tạo số là:
+\begin{verbatim}
+bytes32 hash = keccak256(abi.encodePacked(
+    blockhash(block.number - 1), address(this), nonce
+));
+uint256 roll = uint256(hash) % 16;
+\end{verbatim}
+
+Hash block trước, địa chỉ DiceGame và nonce public đều biết được trong block thực thi. Source hiện dùng blockhash, không dùng prevrandao hoặc msg.sender làm đầu vào băm. Sau tính toán, nonce tăng, 40\% phí được cộng vào prize và Roll được phát.
+
+Nếu roll lớn hơn 5, hàm return: người chơi mất phí, nonce/prize vẫn cập nhật. Nếu thắng, trò chơi gửi toàn bộ prize lúc đó cho msg.sender, reset prize bằng 10\% số dư sau thanh toán và phát Winner. Roll.amount là phí chơi; Winner.amount là thưởng gộp, chưa trừ phí và gas.
+
+\textbf{RiggedRoll.} Hợp đồng có receive để nhận vốn/giải thưởng, kế thừa Ownable và giữ tham chiếu DiceGame. RiggedRoll kiểm tra số dư đủ 0,002 ETH trước, sau đó tính:
+\begin{verbatim}
+bytes32 hash = keccak256(abi.encodePacked(
+    blockhash(block.number - 1),
+    address(diceGame), diceGame.nonce()
+));
+uint256 roll = uint256(hash) % 16;
+if (roll > 5) revert NotWinningRoll(roll);
+diceGame.rollTheDice{ value: 0.002 ether }();
+\end{verbatim}
+
+Hai phép tính nhìn cùng block và nonce, không có giao dịch độc lập chen giữa lần đọc và gọi nội bộ. Phải dùng địa chỉ DiceGame, vì address(this) bên RiggedRoll là địa chỉ khác. Dự đoán off-chain từ trước không có cùng bảo đảm: block hoặc nonce có thể đổi trong thời gian chờ.
+
+Nhánh thua revert trước khi gửi phí, không tạo Roll/Winner và không đổi trạng thái DiceGame. Khi đi tiếp, người gọi trò chơi là RiggedRoll nên giải thưởng về hợp đồng này, không tự về ví nhấn nút. Receive rỗng cho phép nhận tiền thành công.
+
+Withdraw nhận địa chỉ và số tiền, chỉ owner được gọi, từ chối lượng vượt số dư rồi gửi bằng call. Nếu nhận tiền thất bại, giao dịch revert. Không có mapping vốn từng người: mọi tiền gửi vào là số dư chung do owner quản lý. Hàm riggedRoll không payable và không onlyOwner; người ngoài có thể kích hoạt lượt, còn phí chơi lấy từ vốn hợp đồng.
+
+\subsection{Quỹ thưởng, lợi nhuận và deployment}
+
+Script tạo DiceGame không truyền ETH vào constructor, sau đó nạp riêng 0,05 ETH qua receive. Constructor reset prize khi số dư còn 0; receive không cập nhật prize. Do đó, với một deployment mới thông thường, sau nạp nhưng trước lượt đầu, balance có thể là 0,05 ETH trong khi prize vẫn là 0.
+
+Nếu lượt đầu này thắng với phí 0,002 ETH, thưởng chỉ là 40\% phí, tức 0,0008 ETH. Số dư DiceGame còn 0,0512 ETH rồi prize được reset thành 0,00512 ETH. RiggedRoll thắng theo điều kiện nhưng giảm 0,0012 ETH vốn, chưa tính gas. Đây là ví dụ suy ra từ code, không phải kết quả giao dịch đã thực hiện.
+
+Với thưởng $A$ và phí chơi $f$, thay đổi vốn RiggedRoll là $A-f$. Contract chỉ kiểm tra kết quả xúc xắc, không kiểm tra lợi nhuận. Revert tránh trả phí chơi nhưng giao dịch đã vào block vẫn tốn gas; mô phỏng bị từ chối trước khi gửi mới không tạo phí on-chain cho lần mô phỏng đó.
+
+Script DiceGame không chặn bước nạp lặp: mỗi lần thân script chạy tới giao dịch nạp, nó gửi thêm 0,05 ETH. Script RiggedRoll có dependency DiceGame, chọn owner từ RIGGED\_ROLL\_OWNER hoặc deployer rồi có thể transferOwnership. Nó chưa kiểm tra deployer còn quyền nếu owner đã đổi, nên chạy lại với cấu hình owner khác có thể thất bại. RiggedRoll cần được nạp vốn riêng, script không cấp sẵn phí chơi cho nó.
+
+Artifact Sepolia khớp ABI frontend:
+\begin{itemize}
+    \item DiceGame: \path{0x832e4e833b64d07263fe80d655dd2dd95d69f0e5}.
+    \item RiggedRoll: \path{0x7cc215340d629edccaaa5f410cffec6f86a4f9eb}.
+\end{itemize}
+Đây là dữ liệu local, chưa xác nhận nonce, prize, owner, số dư hoặc bytecode trên mạng hiện tại.
+
+\subsection{Frontend và đối chiếu Checkpoint}
+
+Trang Dice đã bật chơi thường và Rigged Roll, hiển thị địa chỉ/số dư hợp đồng tấn công, prize và lịch sử Roll/Winner. Chơi thường gửi 0,002 ETH; nút Rigged Roll không gửi value kèm và bị khóa nếu vốn hợp đồng chưa đủ. Rút tiền thực hiện qua Debug Contracts bằng ví owner.
+
+Lịch sử có watch=true; kết quả hiển thị hệ 16 nên A--F là 10--15, đều thua. Video chỉ minh họa sự kiện mới nhất. Trang chưa gắn riêng transaction hash của lần nhấn với video, nên người khác chơi cũng có thể làm đổi hình; receipt mới là căn cứ cho đúng giao dịch cần kiểm tra.
+
+\begin{itemize}
+    \item \textbf{Checkpoint 0 -- Môi trường:} có cấu hình/script local, chưa xác nhận tiến trình và giao diện đang chạy.
+    \item \textbf{Checkpoint 1 -- DiceGame:} đã xác định đầu vào băm, phí, tập thắng và prize; chưa có kết quả chơi thường thực tế trong lần rà soát.
+    \item \textbf{Checkpoint 2 -- Dự đoán:} có receive, kiểm tra vốn, hash đúng và chọn lượt; nút/số dư theo Side Quest đã bật.
+    \item \textbf{Checkpoint 3 -- Withdraw:} có onlyOwner và kiểm tra số dư; chưa xác nhận ví frontend có quyền hoặc đã rút thành công.
+    \item \textbf{Checkpoint 4 -- Testnet:} có artifact hai contract; chưa xác nhận trạng thái mạng hoặc bước nạp vốn.
+    \item \textbf{Checkpoint 5 -- Frontend:} có cấu hình Vercel và mạng production Sepolia, chưa xác nhận URL/build.
+    \item \textbf{Checkpoint 6 -- Verify:} có công cụ verify, chưa xác nhận kết quả hoặc submit; cần phân biệt contract trò chơi với RiggedRoll là phần triển khai dự đoán.
+\end{itemize}
+
+\subsection{Kiểm thử và đánh giá bảo mật}
+
+RiggedRoll.ts định nghĩa \textbf{9 ca}: 1 nhận ETH, 5 về dự đoán và 3 về rút tiền. Nhóm dự đoán kiểm tra địa chỉ trò chơi, thiếu vốn, nạp tiền, Roll/Winner khi thắng và NotWinningRoll khi thua. Nhóm rút kiểm tra non-owner, owner và lượng vượt số dư.
+
+Helper tìm lượt mong muốn đọc hash block mới nhất và nonce; nếu chưa phù hợp thì chơi thường rồi lặp. Nó có thể làm thay đổi prize trong lúc chuẩn bị test, không giới hạn số lần lặp và phụ thuộc thời điểm block thực thi. Test không chạy script nạp 0,05 ETH. Ca thắng kiểm tra event nhưng chưa xác nhận lợi nhuận ròng; ca rút chỉ kiểm tra ví tăng tiền, chưa đối chiếu chính xác gas và số dư hợp đồng về 0.
+
+Lỗ hổng chính là người chơi biết kết quả trước khi chịu ràng buộc tham gia trong cùng giao dịch. Nonce hoặc thêm dữ liệu công khai không tự tạo nguồn ngẫu nhiên an toàn. Hướng thiết kế khác cần tách cam kết chơi khỏi thời điểm biết kết quả, chẳng hạn commit--reveal có xử lý bỏ reveal hoặc VRF với quy trình nhận kết quả bất đồng bộ; dự án chưa triển khai các cơ chế này.
+
+DiceGame gửi thưởng trước khi reset prize và không có khóa tái nhập; đây là bề mặt cần kiểm thử thêm. RiggedRoll hiện có receive rỗng, chưa khai thác callback đó, nên báo cáo không khẳng định một cuộc reentrancy đã thành công. Việc hàm riggedRoll mở cho mọi người gọi còn có thể làm hợp đồng thực hiện lượt thắng nhưng lỗ theo ví dụ trên.
+
+\textbf{Kết quả:} cơ chế dự đoán và rút đã có, nhưng chưa chạy test/build, thao tác UI, gửi giao dịch hay xác nhận verify/submit trong lần lập báo cáo. Bài học là phân biệt kết quả thắng, lợi nhuận, gas và quỹ thưởng, thay vì coi ``chỉ chơi lượt thắng'' là đủ bảo đảm hiệu quả tài chính.

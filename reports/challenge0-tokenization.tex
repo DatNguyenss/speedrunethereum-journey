@@ -1,0 +1,66 @@
+\section{Challenge 0: Tokenization -- Xây dựng ứng dụng NFT}
+\label{sec:challenge0-tokenization}
+% Ghép bằng \input{content/challenge0-tokenization}.
+% Tài liệu chính cần hỗ trợ tiếng Việt và có \usepackage{url}.
+
+\subsection{Mục tiêu và nguyên lý}
+
+Challenge 0 xây dựng ứng dụng tạo và chuyển NFT theo chuẩn ERC-721. Dự án \texttt{challenge-tokenization} sử dụng Scaffold-ETH 2, gồm smart contract trên Hardhat và frontend Next.js. Người học thực hành quyền sở hữu on-chain, ví, phí gas và liên kết token với metadata trên IPFS.
+
+Mỗi NFT có token ID riêng trong một hợp đồng. Quyền sở hữu được xác định bằng \texttt{ownerOf(tokenId)}, không phụ thuộc ảnh có tải được hay không. \texttt{balanceOf} đếm NFT của địa chỉ; chủ sở hữu hoặc tài khoản được cấp quyền mới có thể chuyển token. Metadata mô tả tài sản, còn blockchain lưu quyền sở hữu và URI. Một NFT không tự chứng minh quyền tác giả hoặc quyền pháp lý với tài sản ngoài chuỗi.
+
+Mint và transfer thay đổi trạng thái nên cần giao dịch có chữ ký và phí gas. Hàm mint trong dự án không thu giá bán, nhưng người gọi vẫn phải trả gas. Hardhat và Sepolia là hai mạng độc lập; token và số dư trên mạng này không tự xuất hiện trên mạng kia.
+
+\subsection{Triển khai hợp đồng và frontend}
+
+\texttt{YourCollectible} kế thừa ERC721, ERC721Enumerable, ERC721URIStorage và Ownable. Enumerable hỗ trợ duyệt NFT của ví; URIStorage lưu URI cho từng token. Tên bộ sưu tập là YourCollectible, ký hiệu YCB. Các hàm override gọi \texttt{super} để duy trì cập nhật quyền sở hữu, danh sách token và hỗ trợ giao diện khi đa kế thừa.
+
+Hàm tạo NFT thực hiện ba bước chính:
+\begin{verbatim}
+tokenIdCounter++;
+_safeMint(to, tokenIdCounter);
+_setTokenURI(tokenIdCounter, uri);
+\end{verbatim}
+
+Token đầu tiên có ID bằng 1. Safe mint kiểm tra khả năng nhận ERC-721 nếu địa chỉ nhận là hợp đồng. Khi một bước thất bại, giao dịch bị hoàn tác, bao gồm việc tăng bộ đếm. Mint thành công phát sự kiện Transfer từ địa chỉ zero tới người nhận.
+
+MintItem là public, không có onlyOwner, không giới hạn tổng cung và cho người gọi chọn địa chỉ nhận cùng URI. Vì vậy, Ownable quản lý owner của hợp đồng nhưng không giới hạn người tạo NFT. Owner của contract cũng khác với chủ sở hữu từng token.
+
+Tại trang My NFTs, frontend đọc bộ đếm và chọn một trong sáu mẫu metadata theo phép lấy dư: Buffalo, Zebra, Rhino, Fish, Flamingo, Godzilla. JSON được upload qua API Next.js tới proxy IPFS; CID nhận về được truyền vào mintItem. Base URI là \texttt{https://ipfs.io/ipfs/}, kết hợp với CID để truy cập metadata.
+
+MyHoldings đọc balanceOf, duyệt tokenOfOwnerByIndex, lấy tokenURI rồi tải JSON để dựng card. Nếu metadata lỗi nhưng đọc on-chain thành công, card và form chuyển vẫn được giữ. NFTCard kiểm tra địa chỉ nhận rồi gọi transferFrom. Trang Transfers đọc sự kiện Transfer, bao gồm cả mint, không chỉ các lần chuyển giữa ví.
+
+Metadata mẫu chứa URL ảnh HTTPS bên ngoài, nên không thể nói toàn bộ ảnh nằm trên IPFS. Hai người cùng đọc một bộ đếm có thể chọn cùng mẫu nhưng nhận token ID khác nhau; cơ chế lặp mẫu không bảo đảm ảnh độc bản hoặc thuộc tính ngẫu nhiên.
+
+\subsection{Đối chiếu các Checkpoint}
+
+Các trạng thái dưới đây được đánh giá từ mã nguồn và file hiện có, không thay thế kết quả thực hành trên giao diện.
+\begin{itemize}
+    \item \textbf{Checkpoint 0 -- Môi trường:} có script chạy chain, deploy và frontend. Manifest yêu cầu Node.js từ 22.10.0, Yarn 4.13.0. Frontend chỉ chọn local khi biến chọn mạng bằng hardhat; mặc định còn lại là Sepolia.
+    \item \textbf{Checkpoint 1 -- Gas và ví:} có burner wallet và faucet local; chưa xác nhận thao tác cấp vốn hoặc thử hai ví bằng cửa sổ ẩn danh.
+    \item \textbf{Checkpoint 2 -- Mint và chuyển:} contract và UI đã có mint, liệt kê, transfer và đọc ownerOf; có bộ test tương ứng, chưa có kết quả chạy trong lần lập báo cáo.
+    \item \textbf{Checkpoint 3 -- Deploy:} script triển khai YourCollectible và sinh ABI cho frontend. Có artifact Sepolia khớp địa chỉ frontend, chưa kiểm tra bytecode hoặc trạng thái hiện tại qua RPC.
+    \item \textbf{Checkpoint 4 -- Frontend công khai:} có cấu hình Next.js/Vercel và chọn mạng Sepolia; chưa xác nhận URL hoạt động hoặc kết quả build.
+    \item \textbf{Checkpoint 5 -- Verify:} có lệnh verify Sepolia; chưa xác nhận kết quả trên explorer.
+    \item \textbf{Checkpoint 6 -- Chia sẻ:} có chức năng hỗ trợ chuyển NFT cho người khác, nhưng chưa xác nhận chia sẻ URL, hiển thị MetaMask hoặc submit.
+\end{itemize}
+
+\subsection{Kiểm thử và triển khai}
+
+Bộ \texttt{YourCollectible.ts} định nghĩa \textbf{5 ca}: triển khai contract; mint tăng số dư; duyệt token theo chỉ số; transfer cập nhật owner, số dư và enumeration nhưng giữ URI; từ chối người chuyển không có quyền. Các ca dùng chung trạng thái theo trình tự nên chạy riêng bằng bộ lọc có thể thiếu bước chuẩn bị.
+
+Bộ test chưa bao phủ trực tiếp approve/revoke, địa chỉ nhận không hỗ trợ ERC-721, URI sai hoặc lỗi API IPFS. Năm ca được định nghĩa không có nghĩa năm ca đã pass. Quy trình local dùng ba terminal với \texttt{yarn chain}, \texttt{yarn deploy}, \texttt{yarn start}; kiểm thử bằng \texttt{yarn test} trong thư mục challenge.
+
+Artifact và ABI frontend cùng ghi YourCollectible trên chain 11155111 tại:
+\begin{quote}
+\path{0x6b42ee8972531c8993ab5f6f4549946eac99c6bb}
+\end{quote}
+Đây là dữ liệu lưu trong workspace, chưa phải xác nhận deployment đang hoạt động hoặc đã verified. ABI được sinh sau deploy; frontend cần đúng cả mạng lẫn địa chỉ.
+
+\subsection{Đánh giá và kết quả}
+
+Ứng dụng thể hiện được sự tách biệt giữa quyền sở hữu on-chain và nội dung ngoài chuỗi. Tuy nhiên, mint mở và URI tùy chọn chỉ phù hợp với mục tiêu thực hành hiện tại; không tạo cơ chế xác thực người phát hành hoặc chất lượng nội dung.
+
+Frontend dùng transferFrom thay vì safeTransferFrom, nên gửi tới một hợp đồng không xử lý NFT có thể khiến người nhận không có đường thu hồi token. Kiểm tra địa chỉ đúng cú pháp không bảo đảm hợp đồng nhận hỗ trợ ERC-721. Việc tải lại danh sách chủ yếu theo ví và số dư cũng có thể bỏ sót thay đổi token khi tổng số lượng không đổi.
+
+\textbf{Kết quả:} đã có các thành phần mint, transfer, metadata và test theo bài. Trong lần rà soát này chưa chạy test/build, chưa thao tác trình duyệt hoặc xác nhận mạng, verify và submit; không có kết quả thành công được suy diễn từ source. Challenge giúp hiểu rằng NFT là quyền sở hữu được hợp đồng quản lý, còn ảnh và giao diện là những lớp phụ thuộc riêng.

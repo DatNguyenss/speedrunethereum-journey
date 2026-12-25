@@ -1,0 +1,83 @@
+\section{Challenge 2: Token Vendor -- Mua bán token ERC-20}
+\label{sec:challenge2-token-vendor}
+% Ghép bằng \input{content/challenge2-token-vendor}.
+% Tài liệu chính cần hỗ trợ tiếng Việt và có \usepackage{url}.
+
+\subsection{Mục tiêu và nguyên lý}
+
+Challenge 2 xây dựng máy bán token gồm YourToken và Vendor. YourToken phát hành Gold, ký hiệu GLD; Vendor cho mua bằng ETH và bán lại theo tỷ giá cố định 100 GLD/ETH. Người học thực hành ERC-20, approve/transferFrom, quản lý thanh khoản và phân quyền rút tiền bằng Ownable.
+
+GLD có 18 decimals, nên một token tương ứng $10^{18}$ đơn vị nguyên. ETH cũng có $10^{18}$ wei cho mỗi ETH. Vì hai tài sản dùng cùng hệ số, với $e$ wei đầu vào và $q$ đơn vị token:
+\[
+    q_{\mathrm{buy}}=100e,
+    \qquad e_{\mathrm{sell}}=\left\lfloor\frac{q}{100}\right\rfloor.
+\]
+Ví dụ, 0,1 ETH mua được 10 GLD; bán lại 10 GLD nhận 0,1 ETH trước gas nếu contract đủ tiền. Tên Gold không chứng minh token được bảo chứng bằng vàng hoặc có giá trị ngoài bài thực hành.
+
+Approve chỉ cập nhật allowance trong contract token, chưa chuyển token và không cấp quyền sử dụng ETH. Người bán approve địa chỉ Vendor trước; sau đó Vendor dùng transferFrom để lấy GLD khi sellTokens được gọi. Nếu allowance còn đủ, không cần approve mới cho mỗi lượt.
+
+\subsection{Triển khai smart contract}
+
+YourToken kế thừa ERC20, mint đúng 1.000 GLD cho deployer trong constructor. Source không có hàm mint công khai sau đó hoặc quyền owner để tăng nguồn cung. Mua, bán và transfer chỉ di chuyển số token đã phát hành. Ví frontend khác deployer không tự có token ban đầu.
+
+Vendor giữ tham chiếu immutable tới YourToken, có tokensPerEth constant bằng 100 và khởi tạo owner là deployer. Không có hàm đổi tỷ giá hoặc token sau triển khai.
+
+\textbf{Mua token.} BuyTokens là payable, từ chối 0 ETH, tính lượng token, kiểm tra kho đủ, transfer từ Vendor tới người mua và phát BuyTokens. Nếu thiếu kho, toàn bộ lời gọi revert thay vì bán một phần. ETH của một giao dịch revert không bị giữ làm tiền mua, nhưng người gửi vẫn có thể trả gas nếu giao dịch đã vào block.
+
+\textbf{Bán lại.} SellTokens kiểm tra amount dương, tính ETH theo phép chia nguyên và kiểm tra thanh khoản trước khi kéo token. Luồng chính là:
+\begin{verbatim}
+yourToken.transferFrom(msg.sender, address(this), amount);
+(bool success, ) = msg.sender.call{ value: ethAmount }("");
+if (!success) revert EthTransferFailed(msg.sender, ethAmount);
+emit SellTokens(msg.sender, amount, ethAmount);
+\end{verbatim}
+
+Thiếu số dư hoặc allowance làm token revert. Nếu trả ETH thất bại, cả việc lấy GLD và tiêu thụ allowance trong giao dịch sell bị hoàn tác; giao dịch approve đã hoàn tất trước đó vẫn tồn tại. Chuyển GLD trực tiếp tới Vendor không tự kích hoạt buyback.
+
+Phép chia cho 100 làm tròn xuống theo wei. Lượng bán từ 1 tới 99 đơn vị token nhỏ nhất có thể bị lấy vào Vendor nhưng nhận 0 wei nếu các điều kiện khác hợp lệ. Đây không phải 1--99 GLD. UI chặn bán khi ETH dự kiến bằng 0, nhưng gọi trực tiếp contract vẫn có hành vi này.
+
+\textbf{Rút ETH.} Withdraw có onlyOwner, gửi toàn bộ số dư ETH cho owner bằng call và revert nếu gửi thất bại. Đây không phải hàm rút kho GLD. Ownable cho chuyển hoặc bỏ quyền sở hữu; quyền quản trị Vendor khác với allowance của token.
+
+\subsection{Frontend và deployment}
+
+Trang Token Vendor đã có số dư ví/kho, tỷ giá, mua, chuyển, approve, bán lại và treasury cho owner. Ô mua nhận lượng GLD rồi tính chi phí ETH. Các phép tính giao dịch dùng bigint và hệ số $10^{18}$; số thực chỉ dùng ở phần hiển thị. Nút mua yêu cầu lượng chia hết cho tỷ giá theo đơn vị nguyên để không tạo giá trị ETH làm tròn thấp hơn lượng token người dùng muốn nhận.
+
+Nút bán kiểm tra số dư GLD, allowance và ETH của Vendor. Approve cấp đúng lượng nhập, sau đó frontend đọc lại quyền; khi đã đủ allowance mới cho sell. Đây vẫn là hai giao dịch độc lập: approve thành công không bảo đảm lúc bán Vendor còn đủ tiền. Form transfer gọi YourToken.transfer, không cần approve vì người ký chuyển token của chính mình.
+
+Trang Events theo dõi BuyTokens và SellTokens với watch=true. Treasury chỉ hiện cho ví khớp owner và cảnh báo rút tiền làm giảm khả năng buyback. Kiểm tra UI và mô phỏng hỗ trợ trải nghiệm, còn contract quyết định giao dịch thực tế.
+
+Script deploy tạo token trước rồi Vendor. Cờ SEND\_TOKENS\_TO\_VENDOR hiện true; nó seed 1.000 GLD khi deployer còn đúng lượng đó và kho Vendor bằng 0. Script chỉ chuyển ownership sang FRONTEND_ADDRESS khi deployer còn quyền và địa chỉ mong muốn khác hiện tại. Vì vậy chạy lại không mặc nhiên reset kho hoặc lấy lại ownership đã chuyển.
+
+Khi cờ false, script phục vụ bước token-only: có thể chuyển token cho ví frontend rồi return trước tạo Vendor. Trong cấu hình đang true, FRONTEND_ADDRESS chủ yếu chọn owner, không tự tặng token cho ví đó. Local dùng Hardhat, production mặc định Sepolia nếu không bị biến mạng ghi đè.
+
+Artifact Sepolia và ABI frontend cùng ghi:
+\begin{itemize}
+    \item YourToken: \path{0x890eb4dce833d43760b34afc3cfd4b1f2890d28a}.
+    \item Vendor: \path{0x4c9057ab1093db033a1fef76900d6375f621f43a}.
+\end{itemize}
+Đây là dữ liệu deployment local, chưa xác nhận kho, owner, giao dịch hay bytecode hiện tại trên mạng.
+
+\subsection{Đối chiếu các Checkpoint}
+
+\begin{itemize}
+    \item \textbf{Checkpoint 0 -- Môi trường:} có script chain/deploy/start và artifact local; chưa xác nhận UI đang chạy.
+    \item \textbf{Checkpoint 1 -- ERC-20:} mint 1.000 GLD và transfer đã có; cấu hình hiện ưu tiên seed Vendor nên frontend không tự nhận cả nguồn cung.
+    \item \textbf{Checkpoint 2 -- Mua:} tỷ giá, kiểm tra input/kho, transfer và event đã triển khai; UI đã bật mua và preview chi phí.
+    \item \textbf{Checkpoint 3 -- Withdraw:} có onlyOwner và call trả ETH; chưa xác nhận ví frontend hiện tại có quyền trên deployment công khai.
+    \item \textbf{Checkpoint 4 -- Buyback:} có approve/sell, kiểm tra thanh khoản và sự kiện. Side Quest khóa dự trữ chưa áp dụng: owner vẫn được rút hết ETH.
+    \item \textbf{Checkpoint 5 -- Testnet:} có artifact hai contract khớp frontend, chưa kiểm tra trực tiếp Sepolia.
+    \item \textbf{Checkpoint 6 -- Frontend công khai:} có cấu hình Vercel, chưa xác nhận URL hoặc build.
+    \item \textbf{Checkpoint 7 -- Verify:} có công cụ verify; chưa xác nhận verify/submit. Hợp đồng nghiệp vụ cần phân biệt là Vendor, không phải YourToken.
+\end{itemize}
+
+\subsection{Kiểm thử và đánh giá}
+
+Vendor.ts định nghĩa \textbf{13 ca}: 2 về mint/transfer, 4 về mua, 4 về owner/withdraw và 3 về bán. Các ca kiểm tra tỷ giá, input bằng 0, thiếu kho, thiếu ETH, sự kiện, quyền rút và số tiền nhận có tính gas. Test lỗi gửi ETH dùng giả lập caller trong Hardhat và mô phỏng lời gọi, không phải khả năng giả mạo chữ ký trên Sepolia.
+
+Bộ test chưa kiểm tra riêng thiếu allowance khi bán, allowance còn lại, người bán từ chối ETH, rollback token, lượng bán cực nhỏ hoặc callback. Chạy bằng \texttt{yarn test}; kiểm tra kiểu/build cần thực hiện riêng, nhất là khi Next.js đang bật ignoreBuildErrors.
+
+\textbf{Giới hạn chính là thanh khoản.} Tỷ giá constant không bảo đảm quy đổi vô điều kiện. Owner rút hết ETH thì GLD vẫn tồn tại nhưng sell có thể bị từ chối. Một vòng mua rồi bán cùng lượng không tạo lợi nhuận trước gas nếu không có thay đổi bên ngoài; người dùng vẫn chịu phí giao dịch.
+
+Vendor bỏ qua bool trả về từ transfer/transferFrom. Với YourToken hiện dùng OpenZeppelin trả true hoặc revert, điều này chưa chứng minh có đường khai thác. Nếu mở rộng cho token trả false, thu phí chuyển hoặc có callback, cần đánh giá lại giả định chuyển tài sản. Contract cũng chưa có nonReentrant và test callback; không thể suy từ việc dùng call thành một kết luận khai thác thành công.
+
+\textbf{Kết quả:} có đầy đủ luồng cơ bản và công cụ kiểm thử, nhưng chưa chạy test/build, thao tác UI hoặc xác nhận trạng thái mạng, verify và submit trong lần lập báo cáo. Bài học trọng tâm là phân biệt tỷ giá, allowance và dự trữ: đúng công thức chưa đủ để một giao dịch bán lại thực hiện được.
